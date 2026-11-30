@@ -1,0 +1,36 @@
+/* RouDash workspace palette. Dark by default. */
+:root {
+    color-scheme: dark;
+    --bg-main:#211e1a; --bg-sidebar:#211f1b; --bg-card:#2b2722; --bg-active:#393128;
+    --border:#433c32; --border-hover:#72624e; --border-focus:#ddb57e;
+    --text-primary:#f1e9db; --text-secondary:#cdc2b2; --text-muted:#ab9f8f;
+    --accent:#edbd81; --accent-light:#ffdaa3; --accent-glow:#edbd811a;
+    --color-cluster:#f2c184; --color-ingress:#8bbde1; --color-host:#e9ae89;
+    --color-namespace:#ad9ae2; --color-service:#96c7ab; --color-plugin:#da97b0;
+    --accent-green:#98cba9; --accent-red:#f2a497; --accent-orange:#edbd81;
+    --dashboard-halo:#302a214d; --card-sheen:#302b25; --on-accent:#2d2112;
+    --setup-bg:#1f1c18; --setup-halo:#54442c48; --setup-dots:#574c3b77;
+    --setup-card:#29251f; --setup-border:#534839; --preview-bg:#231f1a; --drop-bg:#25221d;
+    --error-bg:#392923; --error-border:#764c40;
+    --graph-dots:#494137; --graph-label:#e6dfd3; --graph-edge:#686055;
+    --graph-edge-active:#ffd397; --graph-dim:#514b42; --graph-selection:#fff3df;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    --radius-sm:7px; --radius-md:12px; --radius-lg:18px; --sidebar-width:235px;
+    --right-panel-width:380px; --transition-speed:0.2s;
+}
+:root[data-theme="light"] {
+    color-scheme:light;
+    --bg-main:#f7f3eb; --bg-sidebar:#f2ede3; --bg-card:#fffcf6; --bg-active:#e9dfce;
+    --border:#d9cebd; --border-hover:#a3947e; --border-focus:#8b602f;
+    --text-primary:#30291f; --text-secondary:#574d40; --text-muted:#6d6152;
+    --accent:#86551e; --accent-light:#754613; --accent-glow:#86551e1a;
+    --color-cluster:#8a571c; --color-ingress:#2d638a; --color-host:#964d2c;
+    --color-namespace:#6b519a; --color-service:#396e50; --color-plugin:#8e4664;
+    --accent-green:var(--color-service); --accent-red:#9a3f31; --accent-orange:var(--accent);
+    --dashboard-halo:#dcb87924; --card-sheen:#fbf4e7; --on-accent:#fffcf6;
+    --setup-bg:var(--bg-main); --setup-halo:#ddb87d30; --setup-dots:#bfb09a80;
+    --setup-card:var(--bg-card); --setup-border:var(--border); --preview-bg:#faf4e9; --drop-bg:#f8f4ed;
+    --error-bg:#f9e8e2; --error-border:#d4a99c;
+    --graph-dots:#d8cebe; --graph-label:var(--text-primary); --graph-edge:#a39683;
+    --graph-edge-active:var(--accent); --graph-dim:#cec6b8; --graph-selection:#372919;
+}
