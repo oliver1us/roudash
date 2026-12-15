@@ -1,7 +1,7 @@
 // The graph is derived from the same filtered Ingress list as the dashboard.
 // Resource identity, rather than position in an API response, drives updates.
 const topology = (() => {
-    const labels = {cluster:'Cluster', namespace:'Namespace', ingress:'Ingress', service:'Service', host:'Host', plugin:'Kong plugin'};
+    const labels = {cluster:'Cluster', namespace:'Namespace', ingress:'Route', infrastructure:'Gateway / Class', service:'Service', host:'Host', plugin:'Kong plugin'};
     let palette, dimColor, selectionBorder;
     let network, dots, lines, observer, selected, fitPending = true, detailed, showLabels = true;
     let model = new Map(), connections = new Map();
@@ -11,6 +11,7 @@ const topology = (() => {
         const style = getComputedStyle(document.documentElement);
         const css = name => style.getPropertyValue(name).trim();
         palette = Object.fromEntries(Object.keys(labels).map(type => [type, css('--color-' + type)]));
+        palette.infrastructure = css('--accent-light');
         dimColor = css('--graph-dim');
         selectionBorder = css('--graph-selection');
         return {
@@ -98,14 +99,25 @@ const topology = (() => {
             for (const ing of list) {
                 const ns = add('namespace', ing.namespace, ing.namespace, ing.namespace);
                 link(root, ns);
-                const key = `${ing.namespace}/${ing.name}`;
-                const ingress = add('ingress', key, ing.name, ing);
+                const label = ing.kind === 'Ingress' ? ing.name : `${ing.kind}: ${ing.name}`;
+                const ingress = add('ingress', routeId(ing), label, ing);
                 link(ns, ingress);
+                for (const p of ing.parents) {
+                    if (!p.object) continue;
+                    const gw = add('infrastructure', p.key, `Gateway: ${p.name}`, p.key);
+                    const cls = `GatewayClass:${p.object.spec.gatewayClassName}`;
+                    if (infrastructure.has(cls)) {
+                        const id = add('infrastructure', cls, cls, cls);
+                        link(root,id);
+                        link(id,gw);
+                    } else link(root,gw);
+                    link(gw,ingress);
+                }
                 if (!detailed) continue;
                 for (const p of ing.paths) {
                     if (p.host && p.host !== '*') link(add('host', p.host, p.host, p.host), ingress);
                     if (p.serviceName && p.serviceName !== 'N/A') {
-                        const svc = `${ing.namespace}/${p.serviceName}`;
+                        const svc = serviceId(ing,p);
                         link(ingress, add('service', svc, p.serviceName, svc));
                     }
                 }

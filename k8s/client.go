@@ -1,7 +1,6 @@
 package k8s
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -10,7 +9,6 @@ import (
 	"time"
 	"unicode"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	networking "k8s.io/client-go/kubernetes/typed/networking/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -177,20 +175,6 @@ func (m *Manager) Snapshot() Snapshot {
 	sort.Strings(out.Kubeconfigs)
 	sort.Strings(out.Contexts)
 	return out
-}
-
-func (m *Manager) ListIngresses(ctx context.Context) ([]Ingress, error) {
-	m.mu.RLock()
-	client := m.client
-	m.mu.RUnlock()
-	if client == nil {
-		return nil, errors.New("no active Kubernetes connection — please upload a kubeconfig")
-	}
-	list, err := client.Ingresses(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, err
-	}
-	return mapIngresses(list.Items), nil
 }
 
 func makeClient(cfg *kubeconfig.Config, contextName string) (*rest.Config, networking.NetworkingV1Interface, error) {

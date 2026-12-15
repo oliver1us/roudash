@@ -1,7 +1,7 @@
 # RouDash
 
 RouDash muestra cómo llega una petición desde un host hasta un servicio de
-Kubernetes. Lee los Ingresses del clúster y presenta sus rutas, namespaces y
+Kubernetes. Lee Ingress y Gateway API y presenta sus rutas, namespaces y
 plugins de Kong en un panel y un grafo interactivo. Este repositorio contiene
 el código fuente, la configuración de despliegue y las pruebas del proyecto.
 
@@ -57,8 +57,8 @@ la dirección y el puerto publicados en esa instalación.
 2. La API Kubernetes debe ser accesible **desde el contenedor**. Si el
    kubeconfig apunta a `127.0.0.1`, esa dirección normalmente es el propio
    contenedor. Para un túnel local en Linux, sigue la [guía de K3s](demo/guided-demo.md).
-3. La identidad necesita permiso `list` sobre `ingresses.networking.k8s.io`
-   en todos los namespaces. Incluye las credenciales y certificados en el
+3. La identidad necesita permiso `list` en todos los namespaces para cada
+   tipo de ruta que quieras ver. Incluye las credenciales y certificados en el
    archivo: no se ejecutan plugins `exec` ni se leen certificados del host.
 
 En Compose, RouDash no toma automáticamente `~/.kube/config`. La opción
@@ -73,13 +73,38 @@ kubeconfig to disk** al cargarlo. RouDash restaura los archivos guardados al
 arrancar. Los archivos contienen credenciales: limita el acceso al volumen.
 `docker compose down` conserva el volumen; añadir `-v` **borra sus datos**.
 
+### Gateway API y permisos de lectura
+
+RouDash descubre las versiones disponibles de `gateway.networking.k8s.io`
+en cada actualización. Puede leer, por ejemplo, HTTPRoute `v1` y TCPRoute
+`v1alpha2` en el mismo clúster. Si falta el grupo, sigue funcionando con Ingress.
+Si se deniega un listado, muestra el error y conserva los tipos accesibles.
+Un contador en cero indica que el listado se completó sin objetos.
+
+Reglas de ejemplo para un `ClusterRole` con un `ClusterRoleBinding`:
+
+```yaml
+rules:
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes", "tcproutes", "grpcroutes", "tlsroutes", "udproutes",
+                "gateways", "gatewayclasses", "referencegrants"]
+    verbs: ["list"]
+```
+
+El descubrimiento requiere `GET` en `/apis/gateway.networking.k8s.io` y sus
+versiones, normalmente permitido por `system:discovery`. Comprueba el contexto
+del panel con `kubectl auth can-i list httproutes.gateway.networking.k8s.io -A`.
+
 ## Explorar el panel
 
 - **Tema:** pulsa el sol para pasar al tema claro o la luna para volver al oscuro.
   El botón está en la pantalla de conexión y en la barra superior. El navegador
   recuerda tu elección; la primera visita usa el tema oscuro.
-- **Workspace filters:** Check namespaces, hosts, or Kong plugins in the sidebar.
-  An Ingress can match any checked value within a category and must match every
+- **Workspace filters:** Check resource types, Gateways, namespaces, hosts, or Kong plugins in the sidebar.
+  A route can match any checked value within a category and must match every
   category you use. An empty category includes all values. Use the search box
   to narrow the results further.
 - **Active filters:** The row below the search box shows what applies to the
@@ -88,13 +113,16 @@ arrancar. Los archivos contienen credenciales: limita el acceso al volumen.
   document icon beside a sidebar option to inspect it without changing filters.
 - **Graph View:** selecciona un nodo para resaltar sus vecinos y abrir sus
   detalles. Arrastra para desplazarte y usa la rueda para acercarte. **Fit
-  view** centra el mapa; **Overview only** muestra solo clúster, namespaces e
-  Ingresses. Los servicios se deducen de los backends referenciados.
+  view** centra el mapa; **Overview only** oculta hosts, servicios y plugins.
+  Las conexiones muestran referencias declaradas, no pruebas de conectividad.
+  El panel muestra las condiciones por padre, la reescritura de rutas y los
+  KongPlugin de `ExtensionRef` y de la anotación `konghq.com/plugins`.
 - **Manifiesto:** al seleccionar un elemento, el panel de detalles se abre en
   **YAML**. Pulsa **JSON** para ver el mismo objeto en ese formato. Para hosts,
-  clúster y contadores, el selector permite elegir entre los Ingresses asociados.
+  clúster y contadores, el selector permite elegir entre las rutas asociadas.
+  El selector del clúster incluye también Gateway, GatewayClass y ReferenceGrant.
   Para ver un Namespace, Service o plugin de Kong se necesita permiso `get` sobre
-  ese recurso; si no está disponible, el panel muestra el Ingress que lo referencia.
+  ese recurso; si no está disponible, el panel muestra la ruta que lo referencia.
 - **Refresh / Auto 30s:** ambos comparten la consulta en curso. Si falla una
   actualización, el panel conserva los últimos datos válidos de ese contexto
   y muestra su hora. Una actualización normal conserva el filtro y el zoom.

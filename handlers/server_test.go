@@ -22,6 +22,10 @@ import (
 
 func TestWorkspaceLifecycle(t *testing.T) {
 	fakeKube := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apis/gateway.networking.k8s.io" {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/apis/networking.k8s.io/v1/ingresses" {
 			t.Errorf("unexpected Kubernetes request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)

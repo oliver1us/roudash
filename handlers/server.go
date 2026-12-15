@@ -117,12 +117,15 @@ func (s *server) ingresses(w http.ResponseWriter, r *http.Request) {
 	if !allow(w, r, http.MethodGet) {
 		return
 	}
-	ingresses, err := s.manager.ListIngresses(r.Context())
+	routing, err := s.manager.ListRouting(r.Context())
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "data": ingresses})
+	writeJSON(w, http.StatusOK, struct {
+		Status string `json:"status"`
+		k8s.Routing
+	}{"success", routing})
 }
 
 func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
