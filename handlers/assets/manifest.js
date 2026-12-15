@@ -26,9 +26,16 @@ function renderManifest(state, ingresses) {
             add(`Plugin reference: ${namespace}/${arg}`, {kind:type, namespace, name:arg});
         }
     }
+    if (type === 'infrastructure') add(arg, {manifest:infrastructure.get(arg)});
     for (const i of ingresses) {
-        const prefix = type === 'ingress' ? 'Ingress' : 'Related Ingress';
+        const prefix = type === 'ingress' ? i.kind : `Related ${i.kind}`;
         add(`${prefix}: ${i.namespace}/${i.name}`, {manifest:i.manifest});
+    }
+    for (const [key, manifest] of infrastructure) {
+        if (type === 'cluster' || (type === 'ingress' && (relatedGrant(arg, manifest) || arg.parents.some(p =>
+            p.key === key || `GatewayClass:${p.object?.spec.gatewayClassName}` === key)))) {
+            add(key, {manifest});
+        }
     }
 
     function paint() {
@@ -70,7 +77,7 @@ function renderManifest(state, ingresses) {
             if (fallback) {
                 select.value = fallback[0];
                 object = fallback[1].manifest;
-                note.textContent += ' Showing the related Ingress.';
+                note.textContent += ` Showing the related ${ingresses[0].kind}.`;
             }
         }
         paint();

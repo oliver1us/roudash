@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RouDash</title>
-    <meta name="description" content="RouDash — Real-time Kubernetes Ingress Dashboard — Obsidian-style workspace with graph views, detailed stats, and interactive topology.">
+    <meta name="description" content="RouDash — Kubernetes Ingress and Gateway API dashboard with interactive topology.">
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
     <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
     <script src="/assets/theme.js"></script>
@@ -43,7 +43,7 @@
         <p class="setup-lead">Open your workspace to trace routes from host to service.</p>
         <div class="route-preview" aria-hidden="true">
             <span><svg class="glyph"><use href="/assets/icons.svg#host"></use></svg>Host</span><i></i>
-            <span><svg class="glyph"><use href="/assets/icons.svg#ingress"></use></svg>Ingress</span><i></i>
+            <span><svg class="glyph"><use href="/assets/icons.svg#ingress"></use></svg>Routing</span><i></i>
             <span><svg class="glyph"><use href="/assets/icons.svg#service"></use></svg>Service</span>
         </div>
         <div class="setup-tabs">
@@ -153,6 +153,20 @@
             </div>
 
             <!-- Folders filters -->
+            <div class="sidebar-section folder-section" hidden>
+                <div class="folder-header" onclick="toggleFolder('folderKinds')">
+                    <span class="folder-arrow">▼</span><span class="folder-title">Resource types</span>
+                    <span class="folder-count" id="countKinds">0</span>
+                </div>
+                <ul class="folder-list" id="folderKinds"></ul>
+            </div>
+            <div class="sidebar-section folder-section" hidden>
+                <div class="folder-header" onclick="toggleFolder('folderGateways')">
+                    <span class="folder-arrow">▼</span><span class="folder-title">Gateways</span>
+                    <span class="folder-count" id="countGateways">0</span>
+                </div>
+                <ul class="folder-list" id="folderGateways"></ul>
+            </div>
             <div class="sidebar-section folder-section">
                 <div class="folder-header" onclick="toggleFolder('folderNamespaces')">
                     <span class="folder-arrow">▼</span>
@@ -245,13 +259,13 @@
         <div class="view-container">
             <!-- Dashboard View -->
             <div class="workspace-view active" id="viewDashboard">
-                <div class="section-intro"><span class="eyebrow">01 / WORKSPACE</span><h1>Ingress overview</h1><p>Explore the routes, hosts and services in your cluster.</p></div>
+                <div class="section-intro"><span class="eyebrow">01 / WORKSPACE</span><h1>Routing overview</h1><p>Explore the routes, hosts and services in your cluster.</p></div>
                 <!-- Stats Grid -->
                 <div class="stats-grid">
                     <div class="stat-card" onclick="showStatDetail('ingresses')">
                         <div class="stat-icon blue"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg></div>
                         <div class="stat-info">
-                            <h3>Total Ingresses</h3>
+                            <h3>Routing resources</h3>
                             <div class="value" id="statTotal">—</div>
                         </div>
                     </div>
@@ -298,7 +312,7 @@
                         <button class="toolbar-btn" id="graphDensity" onclick="topology.toggleDetail()">Overview only</button>
                     </div>
                 </div>
-                <div class="graph-stage"><div id="graphCanvas" aria-label="Interactive resource topology"></div><p id="graphEmpty" hidden>No matching ingresses to map.</p></div>
+                <div class="graph-stage"><div id="graphCanvas" aria-label="Interactive resource topology"></div><p id="graphEmpty" hidden>No matching routes to map.</p></div>
                 <div class="graph-footer"><div class="graph-legend" id="graphLegend"></div><span id="graphCount"></span></div>
             </div>
         </div>
@@ -316,7 +330,7 @@
             <button aria-label="Close details" class="close-btn" onclick="closeRightPanel()">×</button>
         </div>
         <div class="panel-content" id="panelContent">
-            <p class="empty-state">Select an item (Ingress card, stats card, or graph node) to view details.</p>
+            <p class="empty-state">Select a route, stats card, or graph node to view details.</p>
         </div>
     </aside>
 </div>
@@ -346,6 +360,7 @@
         <button class="inspect-filter" type="button"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#file"></use></svg></button>
     </li>
 </template>
+<script src="/assets/routing.js"></script>
 <script src="/assets/filters.js"></script>
 <script>
 // ── State ─────────────────────────────────────────────────────────
@@ -666,7 +681,7 @@ function renderIngresses(list) {
         container.innerHTML = `
             <div style="text-align:center; padding:3rem; color:var(--text-muted); font-size: 0.85rem;">
                 <div style="font-size:2rem; margin-bottom:0.5rem"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#search"></use></svg></div>
-                <p>No Ingresses found matching current workspace filters.</p>
+                <p>No routes found matching current workspace filters.</p>
             </div>`;
         return;
     }
@@ -674,27 +689,26 @@ function renderIngresses(list) {
     list.forEach(ing => {
         const card = document.createElement('div');
         card.className = 'ingress-card';
-        card.id = `card:${ing.namespace}/${ing.name}`;
+        card.id = `card:${routeId(ing)}`;
         card.onclick = () => showIngressDetail(ing);
  
         const pluginsHtml = ing.plugins.length > 0
-            ? `<div class="plugins-container">${ing.plugins.map(p => `<span class="plugin-badge">${p}</span>`).join('')}</div>`
+            ? `<div class="plugins-container">${ing.plugins.map(p => `<span class="plugin-badge">${html(p)}</span>`).join('')}</div>`
             : '';
 
         const rowsHtml = ing.paths.map(p => {
-            const hostVal = (p.host === '*' || !p.host) ? (ing.loadBalancer || 'localhost') : p.host;
-            const url = 'http://' + hostVal + p.path;
+            const url = routeURL(ing,p);
             
             return `<tr>
                 <td>
-                    <div style="display:flex; align-items:center; gap:0.3rem;">
-                        <span class="route-link" onclick="event.stopPropagation(); copyToClipboard('${url}')">${p.host} <span style="font-size:0.65rem;" title="Copy to clipboard"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#copy"></use></svg></span></span>
-                        <a href="${url}" target="_blank" onclick="event.stopPropagation();" class="route-open-link" title="Open in new tab" style="color:var(--accent-light); text-decoration:none; font-size:0.8rem; font-weight:bold;">↗</a>
-                    </div>
+                    ${url ? `<div style="display:flex; align-items:center; gap:0.3rem;">
+                        <span class="route-link" data-url="${html(url)}" onclick="event.stopPropagation(); copyToClipboard(this.dataset.url)">${html(p.host)} <span style="font-size:0.65rem;" title="Copy to clipboard"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#copy"></use></svg></span></span>
+                        <a href="${html(url)}" target="_blank" onclick="event.stopPropagation();" class="route-open-link" title="Open in new tab">↗</a>
+                    </div>` : html(p.host || '—')}
                 </td>
-                <td><span class="path-badge">${p.path}</span></td>
-                <td><span style="color:var(--text-muted); font-size:0.75rem">${p.pathType}</span></td>
-                <td><div class="backend-info"><span class="backend-service">${p.serviceName}</span><span class="backend-port">${p.servicePort}</span></div></td>
+                <td><span class="path-badge">${html(p.path || '—')}</span>${p.rewrite != null ? ` → ${html(p.rewrite)}` : ''}</td>
+                <td><span style="color:var(--text-muted); font-size:0.75rem">${html(p.pathType)}</span></td>
+                <td><div class="backend-info"><span class="backend-service">${html(backendLabel(ing,p))}</span><span class="backend-port">${html(p.servicePort)}</span></div></td>
             </tr>`;
         }).join('');
 
@@ -717,11 +731,13 @@ function renderIngresses(list) {
             <div class="card-header">
                 <div class="card-title-group">
                     <span class="ingress-name">${ing.name}</span>
+                    <span class="badge badge-class">${ing.kind}</span>
                     <span class="badge badge-namespace">${ing.namespace}</span>
-                    <span class="badge badge-class">${ing.ingressClass}</span>
+                    ${ing.ingressClass !== 'N/A' ? `<span class="badge badge-class">${html(ing.ingressClass)}</span>` : ''}
                 </div>
                 ${pluginsHtml}
             </div>
+            ${routingSummary(ing)}
             ${toggleHtml}
             <table class="routes-table" style="${tableStyle}">
                 <thead><tr><th>Host</th><th>Path</th><th>Type</th><th>Backend</th></tr></thead>
@@ -849,6 +865,8 @@ function renderDetailView(type, arg, isBackNavigation = false, refreshState = nu
     if (type === 'ingress') {
         doShowIngressDetail(arg);
         related = [arg];
+    } else if (type === 'infrastructure') {
+        related = showInfrastructure(arg);
     } else if (type === 'namespace') {
         related = doShowNamespaceDetail(arg);
     } else if (type === 'host') {
@@ -884,23 +902,22 @@ function doShowIngressDetail(ing) {
     const content = document.getElementById('panelContent');
     document.getElementById('rightPanel').classList.remove('collapsed');
     
-    title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg></span> Ingress Spec`;
+    title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg></span> ${ing.kind} Spec`;
     
     const pluginsHtml = ing.plugins.length > 0
-        ? ing.plugins.map(p => `<span class="detail-plugin-badge" onclick="showPluginDetail('${p}')"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#plugin"></use></svg> ${p}</span>`).join(' ')
+        ? ing.plugins.map(p => `<span class="detail-plugin-badge" data-plugin="${html(p)}" onclick="showPluginDetail(this.dataset.plugin)"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#plugin"></use></svg> ${html(p)}</span>`).join(' ')
         : '<span style="font-size:0.75rem; color:var(--text-muted)">No Kong plugins configured</span>';
         
     const pathsHtml = ing.paths.map(p => {
-        const hostVal = (p.host === '*' || !p.host) ? (ing.loadBalancer || 'localhost') : p.host;
-        const url = 'http://' + hostVal + p.path;
+        const url = routeURL(ing,p);
+        const backend = html(backendLabel(ing,p));
         return `
             <div class="detail-path-card">
-                <div class="path-host" style="display:flex; align-items:center; gap:0.35rem;">
-                    Host: <strong>${p.host}</strong>
-                    <a href="${url}" target="_blank" class="route-open-link" style="color:var(--accent-light); text-decoration:none; font-weight:bold;">↗</a>
-                </div>
-                <div style="color:var(--text-secondary)">Path: <span class="path-badge">${p.path}</span> (${p.pathType})</div>
-                <div>Backend: <span class="backend-service" onclick="showServiceDetail('${ing.namespace}/${p.serviceName}')" style="cursor:pointer; text-decoration:underline; color:var(--accent-light);">${p.serviceName}</span> <span class="backend-port">${p.servicePort}</span></div>
+                ${p.host ? `<div class="path-host">Host: <strong>${html(p.host)}</strong>
+                    ${url ? `<a href="${html(url)}" target="_blank" class="route-open-link">↗</a>` : ''}</div>` : ''}
+                <div>${p.path ? `<span class="path-badge">${html(p.path)}</span> ` : ''}${html(p.pathType)}</div>
+                ${p.rewrite != null ? `<div>${html(p.rewriteType)}: ${html(p.rewrite)}</div>` : ''}
+                <div>Backend: ${p.serviceName === 'N/A' ? backend : `<span class="backend-service clickable-filter" data-service="${html(serviceId(ing,p))}" onclick="showServiceDetail(this.dataset.service)">${backend}</span>`} <span class="backend-port">${html(p.servicePort)}</span></div>
             </div>
         `;
     }).join('');
@@ -915,8 +932,9 @@ function doShowIngressDetail(ing) {
             <div class="detail-value"><span class="clickable-filter" onclick="filterByNamespace('${ing.namespace}')"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#namespace"></use></svg> ${ing.namespace}</span></div>
         </div>
         <div class="detail-section" style="flex-grow:0;">
-            <label>Ingress Class</label>
-            <div class="detail-value">${ing.ingressClass || 'N/A'}</div>
+            <label>${ing.kind === 'Ingress' ? 'Ingress Class' : 'Gateway Class & Parents'}</label>
+            <div class="detail-value">${html(ing.ingressClass || 'N/A')}</div>
+            ${routingSummary(ing)}
         </div>
         <div class="detail-section" style="flex-grow:0;">
             <label>Kong Plugins</label>
@@ -934,17 +952,14 @@ function doShowIngressDetail(ing) {
 }
 
 function showIngressDetailById(id) {
-    const parts = id.split('/');
-    const ns = parts[0];
-    const name = parts[1];
-    const ing = allIngresses.find(i => i.namespace === ns && i.name === name);
+    const ing = allIngresses.find(i => routeId(i) === id);
     if (ing) {
         showIngressDetail(ing);
         
         if (currentView === 'graph') {
             topology.focus('ingress:' + id);
         } else {
-            const cardEl = document.getElementById(`card:${ns}/${name}`);
+            const cardEl = document.getElementById(`card:${id}`);
             if (cardEl) {
                 cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 cardEl.style.borderColor = 'var(--accent)';
@@ -968,8 +983,8 @@ function doShowNamespaceDetail(ns) {
     
     const matching = allIngresses.filter(i => i.namespace === ns);
     const ingList = matching.map(ing => `
-        <div class="detail-item-row" onclick="showIngressDetailById('${ing.namespace}/${ing.name}')">
-            <span class="item-name"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg> ${ing.name}</span>
+        <div class="detail-item-row" onclick="showIngressDetailById('${routeId(ing)}')">
+            <span class="item-name">${ing.kind}: ${ing.name}</span>
             <span class="item-meta">${ing.paths.length} target(s)</span>
         </div>
     `).join('');
@@ -977,10 +992,10 @@ function doShowNamespaceDetail(ns) {
     content.innerHTML = `
         <div class="detail-section" style="flex-grow:0;">
             <label>Namespace Overview</label>
-            <div class="detail-value">Total Ingress Resources: <strong>${matching.length}</strong></div>
+            <div class="detail-value">Routing resources: <strong>${matching.length}</strong></div>
         </div>
         <div class="detail-section">
-            <label>Ingresses in this Namespace</label>
+            <label>Routes in this namespace</label>
             <div class="detail-item-list">${ingList || '<p style="padding:0.6rem; color:var(--text-muted); font-size:0.75rem;">None</p>'}</div>
         </div>
     `;
@@ -999,8 +1014,8 @@ function doShowHostDetail(host) {
     const ingList = matching.map(ing => {
         const routeCount = ing.paths.filter(p => p.host === host).length;
         return `
-            <div class="detail-item-row" onclick="showIngressDetailById('${ing.namespace}/${ing.name}')">
-                <span class="item-name"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg> ${ing.namespace}/${ing.name}</span>
+            <div class="detail-item-row" onclick="showIngressDetailById('${routeId(ing)}')">
+                <span class="item-name">${ing.kind}: ${ing.namespace}/${ing.name}</span>
                 <span class="item-meta">${routeCount} target path(s)</span>
             </div>
         `;
@@ -1009,10 +1024,10 @@ function doShowHostDetail(host) {
     content.innerHTML = `
         <div class="detail-section" style="flex-grow:0;">
             <label>Host Overview</label>
-            <div class="detail-value">Mapped Ingresses: <strong>${matching.length}</strong></div>
+            <div class="detail-value">Mapped routes: <strong>${matching.length}</strong></div>
         </div>
         <div class="detail-section">
-            <label>Associated Ingress Rules</label>
+            <label>Associated routes</label>
             <div class="detail-item-list">${ingList || '<p style="padding:0.6rem; color:var(--text-muted); font-size:0.75rem;">None</p>'}</div>
         </div>
     `;
@@ -1025,23 +1040,23 @@ function doShowPluginDetail(plugin) {
     const content = document.getElementById('panelContent');
     document.getElementById('rightPanel').classList.remove('collapsed');
     
-    title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#plugin"></use></svg></span> Plugin: ${plugin}`;
+    title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#plugin"></use></svg></span> Plugin: ${html(plugin)}`;
     
     const matching = allIngresses.filter(ing => ing.plugins.includes(plugin));
     const ingList = matching.map(ing => `
-        <div class="detail-item-row" onclick="showIngressDetailById('${ing.namespace}/${ing.name}')">
-            <span class="item-name"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg> ${ing.namespace}/${ing.name}</span>
+        <div class="detail-item-row" onclick="showIngressDetailById('${routeId(ing)}')">
+            <span class="item-name">${ing.kind}: ${ing.namespace}/${ing.name}</span>
         </div>
     `).join('');
     
     content.innerHTML = `
         <div class="detail-section" style="flex-grow:0;">
             <label>Plugin Info</label>
-            <div class="detail-value">Plugin Type: <strong>${plugin}</strong></div>
+            <div class="detail-value">Plugin Type: <strong>${html(plugin)}</strong></div>
             <div class="detail-value" style="margin-top:0.3rem;">Total Associations: <strong>${matching.length}</strong></div>
         </div>
         <div class="detail-section">
-            <label>Applied Ingress Resources</label>
+            <label>Applied to routes</label>
             <div class="detail-item-list">${ingList}</div>
         </div>
     `;
@@ -1060,16 +1075,13 @@ function doShowServiceDetail(svcName) {
     
     title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#service"></use></svg></span> Service: ${name}`;
     
-    const matching = allIngresses.filter(ing => 
-        ing.namespace === namespace && 
-        ing.paths.some(p => p.serviceName === name)
-    );
+    const matching = allIngresses.filter(ing => ing.paths.some(p => serviceId(ing,p) === svcName));
     
     const ingList = matching.map(ing => {
-        const ports = [...new Set(ing.paths.filter(p => p.serviceName === name).map(p => p.servicePort))].join(', ');
+        const ports = [...new Set(ing.paths.filter(p => serviceId(ing,p) === svcName).map(p => p.servicePort))].join(', ');
         return `
-            <div class="detail-item-row" onclick="showIngressDetailById('${ing.namespace}/${ing.name}')">
-                <span class="item-name"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg> ${ing.namespace}/${ing.name}</span>
+            <div class="detail-item-row" onclick="showIngressDetailById('${routeId(ing)}')">
+                <span class="item-name">${ing.kind}: ${ing.namespace}/${ing.name}</span>
                 <span class="item-meta">Port: ${ports}</span>
             </div>
         `;
@@ -1079,10 +1091,10 @@ function doShowServiceDetail(svcName) {
         <div class="detail-section" style="flex-grow:0;">
             <label>Service Overview</label>
             <div class="detail-value">Namespace: <strong>${namespace}</strong></div>
-            <div class="detail-value" style="margin-top:0.3rem;">Routing Ingresses: <strong>${matching.length}</strong></div>
+            <div class="detail-value" style="margin-top:0.3rem;">Routes: <strong>${matching.length}</strong></div>
         </div>
         <div class="detail-section">
-            <label>Associated Ingress Routing Rules</label>
+            <label>Associated routing rules</label>
             <div class="detail-item-list">${ingList || '<p style="padding:0.6rem; color:var(--text-muted); font-size:0.75rem;">None</p>'}</div>
         </div>
     `;
@@ -1118,7 +1130,7 @@ function doShowClusterDetail() {
         <div class="detail-section" style="flex-grow:0;">
             <label>Resource Counters</label>
             <div class="detail-value">Namespaces: <strong>${new Set(allIngresses.map(i => i.namespace)).size}</strong></div>
-            <div class="detail-value" style="margin-top:0.3rem;">Ingresses: <strong>${allIngresses.length}</strong></div>
+            <div class="detail-value" style="margin-top:0.3rem;">Routes: <strong>${allIngresses.length}</strong></div>
         </div>
         <div class="detail-section">
             <label>Loaded Kubeconfig Files</label>
@@ -1136,37 +1148,37 @@ function doShowStatDetail(type) {
     const filtered = filteredIngresses();
 
     if (type === 'ingresses') {
-        title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#ingress"></use></svg></span> Ingresses list`;
+        title.textContent = 'Routing resources';
         const list = filtered.map(ing => `
-            <div class="detail-item-row" onclick="showIngressDetailById('${ing.namespace}/${ing.name}')">
+            <div class="detail-item-row" onclick="showIngressDetailById('${routeId(ing)}')">
                 <div>
                     <div class="item-name">${ing.name}</div>
-                    <div class="item-sub">ns: ${ing.namespace} | class: ${ing.ingressClass}</div>
+                    <div class="item-sub">${ing.kind} | ns: ${ing.namespace} | class: ${html(ing.ingressClass)}</div>
                 </div>
                 <span class="badge-count">${ing.paths.length} target(s)</span>
             </div>
         `).join('');
         content.innerHTML = `
             <div class="detail-section">
-                <label>Current Active Ingresses (${filtered.length})</label>
+                <label>Routing resources (${filtered.length})</label>
                 <div class="detail-item-list">${list || '<p style="padding:0.6rem; color:var(--text-muted); font-size:0.75rem;">None</p>'}</div>
             </div>
         `;
     } else if (type === 'hosts') {
         title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#host"></use></svg></span> Active Hosts`;
-        const hostsMap = {};
+        const hostsMap = Object.create(null);
         filtered.forEach(ing => {
             ing.paths.forEach(p => {
                 if (p.host && p.host !== '*') {
-                    if (!hostsMap[p.host]) hostsMap[p.host] = [];
-                    hostsMap[p.host].push(`${ing.namespace}/${ing.name}`);
+                    if (!hostsMap[p.host]) hostsMap[p.host] = new Set();
+                    hostsMap[p.host].add(routeId(ing));
                 }
             });
         });
         const list = Object.keys(hostsMap).sort().map(h => `
             <div class="detail-item-row" onclick="showHostDetail('${h}')">
                 <span class="item-name">${h}</span>
-                <span class="item-meta">${hostsMap[h].length} Ingress(es)</span>
+                <span class="item-meta">${hostsMap[h].size} route(s)</span>
             </div>
         `).join('');
         content.innerHTML = `
@@ -1177,14 +1189,14 @@ function doShowStatDetail(type) {
         `;
     } else if (type === 'namespaces') {
         title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#namespace"></use></svg></span> Namespaces`;
-        const nsMap = {};
+        const nsMap = Object.create(null);
         filtered.forEach(ing => {
             nsMap[ing.namespace] = (nsMap[ing.namespace] || 0) + 1;
         });
         const list = Object.keys(nsMap).sort().map(n => `
             <div class="detail-item-row" onclick="showNamespaceDetail('${n}')">
                 <span class="item-name">${n}</span>
-                <span class="item-meta">${nsMap[n]} Ingress(es)</span>
+                <span class="item-meta">${nsMap[n]} route(s)</span>
             </div>
         `).join('');
         content.innerHTML = `
@@ -1195,7 +1207,7 @@ function doShowStatDetail(type) {
         `;
     } else if (type === 'plugins') {
         title.innerHTML = `<span class="icon"><svg class="glyph" aria-hidden="true"><use href="/assets/icons.svg#plugin"></use></svg></span> Kong Plugins`;
-        const pluginsMap = {};
+        const pluginsMap = Object.create(null);
         filtered.forEach(ing => {
             ing.plugins.forEach(p => {
                 if (!pluginsMap[p]) pluginsMap[p] = [];
@@ -1203,9 +1215,9 @@ function doShowStatDetail(type) {
             });
         });
         const list = Object.keys(pluginsMap).sort().map(p => `
-            <div class="detail-item-row" onclick="showPluginDetail('${p}')">
-                <span class="item-name">${p}</span>
-                <span class="item-meta">${pluginsMap[p].length} Ingress(es)</span>
+            <div class="detail-item-row" data-plugin="${html(p)}" onclick="showPluginDetail(this.dataset.plugin)">
+                <span class="item-name">${html(p)}</span>
+                <span class="item-meta">${pluginsMap[p].length} route(s)</span>
             </div>
         `).join('');
         content.innerHTML = `

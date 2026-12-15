@@ -38,7 +38,7 @@ function resetContext(context) {
     ingressRequest = null;
     activeContext = context;
     lastSuccess = '';
-    allIngresses = [];
+    loadRouting({data:[]});
     closeRightPanel();
     topology.clear();
     document.getElementById('loading').style.display = 'none';
@@ -67,19 +67,21 @@ function fetchIngresses() {
             if (ingressRequest !== req) return;
             if (!res.ok || result.status !== 'success' || !Array.isArray(result.data))
                 throw new Error(result.message || `Unexpected response (${res.status})`);
-            allIngresses = result.data;
+            loadRouting(result);
             initDashboard();
             if (currentPanelState && currentPanelState.type !== 'stat') {
                 const {type, arg} = currentPanelState;
                 const fresh = type === 'ingress'
-                    ? allIngresses.find(i => i.namespace === arg.namespace && i.name === arg.name)
+                    ? allIngresses.find(i => routeId(i) === routeId(arg))
                     : arg;
-                if (type === 'ingress' && !fresh) closeRightPanel();
+                if ((type === 'ingress' && !fresh) || (type === 'infrastructure' && !infrastructure.has(arg))) closeRightPanel();
                 else renderDetailView(type, fresh, true, currentPanelState);
             }
             lastSuccess = new Date().toLocaleTimeString();
             setRefreshMessage('Updated ' + lastSuccess);
-            document.getElementById('syncError').hidden = true;
+            const warning = document.getElementById('syncError');
+            warning.textContent = (result.warnings || []).join(' · ');
+            warning.hidden = !warning.textContent;
         } catch (err) {
             if (ingressRequest !== req) return;
             const el = document.getElementById('syncError');

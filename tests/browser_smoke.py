@@ -8,10 +8,55 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 
+def gateway_fixture():
+    group = "/apis/gateway.networking.k8s.io"
+    proxy = {"namespace": "kong", "name": "kong", "sectionName": "proxy"}
+    backend = {"name": "accounts", "port": 3000}
+    metadata = {"name": "east", "namespace": "apps"}
+    filters = [{"type": "URLRewrite", "urlRewrite": {"path": {
+        "type": "ReplacePrefixMatch", "replacePrefixMatch": "/v1/accounts"}}}]
+    filters += [{"type": "ExtensionRef", "extensionRef": {
+        "group": "configuration.konghq.com", "kind": "KongPlugin", "name": name}}
+        for name in ("auth", "size-limit")]
+    http = {"metadata": metadata, "spec": {
+        "hostnames": ["api.example.test", "internal.example.test"], "parentRefs": [proxy],
+        "rules": [{"matches": [{"path": {"type": "PathPrefix", "value": "/openapi/v1/accounts"}}],
+                   "filters": filters, "backendRefs": [backend]}]},
+        "status": {"parents": [{"parentRef": proxy, "conditions": [
+            {"type": t, "status": "True"} for t in ("Accepted", "ResolvedRefs", "Programmed")]}]}}
+    tcp = {"metadata": metadata, "spec": {"parentRefs": [dict(proxy, sectionName="stream")],
+           "rules": [{"backendRefs": [dict(backend, namespace="data")]}]}}
+    gateway = {"metadata": {"namespace": "kong", "name": "kong"},
+               "spec": {"gatewayClassName": "kong", "listeners": [
+                   {"name": "proxy", "port": 80, "protocol": "HTTP"},
+                   {"name": "stream", "port": 9000, "protocol": "TCP"}]},
+               "status": {"addresses": [{"value": "172.24.0.60"}]}}
+    return {
+        group: {"versions": [{"version": "v1alpha2"}, {"version": "v1"}]},
+        group + "/v1": {"resources": [{"name": k.lower() + "s", "kind": k}
+                                      for k in ("HTTPRoute", "Gateway", "GRPCRoute")] +
+                                     [{"name": "gatewayclasses", "kind": "GatewayClass"}]},
+        group + "/v1alpha2": {"resources": [{"name": "tcproutes", "kind": "TCPRoute"},
+                                           {"name": "httproutes", "kind": "HTTPRoute"}]},
+        group + "/v1/httproutes": {"items": [http]},
+        group + "/v1/gateways": {"items": [gateway]},
+        group + "/v1/gatewayclasses": {"items": [{"metadata": {"name": "kong"},
+            "spec": {"controllerName": "konghq.com/kic-gateway-controller"}}]},
+        group + "/v1/grpcroutes": {"items": []},
+        group + "/v1alpha2/tcproutes": {"items": [tcp]},
+    }
+
+
 class Kube(BaseHTTPRequestHandler):
     def do_GET(self):
         srv = self.server
         path = urlsplit(self.path).path
+        if path in srv.gateway:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(srv.gateway[path]).encode())
+            return
         if path == "/api/v1/namespaces/apps":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -54,6 +99,7 @@ class Kube(BaseHTTPRequestHandler):
 def fixture(name):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Kube)
     srv.name, srv.requests, srv.failed = name, 0, False
+    srv.gateway = {}
     srv.started, srv.release = threading.Event(), threading.Event()
     srv.release.set()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -208,6 +254,43 @@ def run(url, servers):
         expect(manifest).to_contain_text(f"name: {b.name}")
         page.locator(".close-btn").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 800})
+        b.gateway = gateway_fixture()
+        page.locator("#refreshBtn").click()
+        expect(total).to_have_text("3")
+        expect(page.locator("#syncError")).to_be_hidden()
+        page.get_by_role("checkbox", name="kong/kong").check()
+        expect(total).to_have_text("2")
+        page.get_by_role("checkbox", name="HTTPRoute").check()
+        http = page.locator(".ingress-card")
+        expect(http).to_contain_text("Programmed: True")
+        expect(http).to_contain_text("HTTP:80")
+        expect(http.locator(".plugin-badge")).to_have_text(["auth", "size-limit"])
+        http.locator(".routes-toggle-bar").click()
+        expect(http.locator("tbody tr")).to_have_count(2)
+        expect(http.locator("tbody")).to_contain_text("/openapi/v1/accounts → /v1/accounts")
+        http.locator(".ingress-name").click()
+        expect(manifest).to_contain_text("kind: HTTPRoute")
+        page.locator("#refreshBtn").click()
+        expect(page.locator("#refreshBtn")).to_be_enabled()
+        expect(manifest).to_contain_text("kind: HTTPRoute")
+        page.locator(".close-btn").click()
+        page.get_by_role("checkbox", name="HTTPRoute").uncheck()
+        page.get_by_role("checkbox", name="TCPRoute").check()
+        expect(page.locator(".ingress-card")).to_contain_text("TCP:9000")
+        expect(page.locator(".ingress-card a")).to_have_count(0)
+        page.locator(".ingress-card").click()
+        expect(manifest).to_contain_text("gateway.networking.k8s.io/v1alpha2")
+        page.locator(".detail-path-card .backend-service").click()
+        expect(page.locator(".manifest-note")).to_contain_text("Showing the related TCPRoute")
+        page.locator(".close-btn").click()
+        page.locator("#btnGraph").click()
+        neighbors = page.evaluate("testNetwork.getConnectedNodes('ingress:TCPRoute:apps/east')")
+        assert "service:data/accounts" in neighbors and "infrastructure:Gateway:kong/kong" in neighbors
+        b.failed = True
+        page.locator("#refreshBtn").click()
+        expect(page.locator("#syncError")).to_contain_text("Ingress:")
+        expect(total).to_have_text("1")
         assert not errors, errors
         assert not external, external
         browser.close()
@@ -217,7 +300,7 @@ if __name__ == "__main__":
     servers = [fixture("west"), fixture("east")]
     try:
         run(os.environ["ROUDASH_TEST_URL"].rstrip("/"), servers)
-        print("PASS: graph, route renewal, error recovery, context race, autosync, mobile and offline assets")
+        print("PASS: Gateway API, mixed routing, graph, route renewal, error recovery, context race, autosync, mobile and offline assets")
     finally:
         for server in servers:
             server.release.set()
